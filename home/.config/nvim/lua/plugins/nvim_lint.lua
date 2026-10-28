@@ -11,15 +11,6 @@ return {
 	config = function()
 		vim.env.ESLINT_D_PPID = vim.fn.getpid()
 		local lint = require("lint")
-		lint.linters.golangcilint = {
-			name = "golangcilint",
-			cmd = "golangci-lint",
-			args = { "run", "--out-format", "line-number", "$FILENAME" },
-			stream = "stdout",
-			ignore_exitcode = true,
-			parser = require("lint.parser").from_errorformat("%f:%l:%c: %t%n %m"),
-		}
-
 		local function get_linter(bufnr)
 			local buf_name = vim.api.nvim_buf_get_name(bufnr)
 			if buf_name == "" then
@@ -50,29 +41,17 @@ return {
 
 		lint.linters_by_ft = {
 			rust = { "clippy" },
-			json = { "jsonlint" },
-			go = { "golangci-lint" },
+			go = { "golangcilint" },
 			python = { "ruff" },
 		}
 
 		vim.api.nvim_create_autocmd({ "BufWritePost" }, {
 			callback = function(args)
-				local lint_module = package.loaded["lint"]
-				if
-					not lint_module
-					or type(lint_module) ~= "table"
-					or not lint_module.set_linters
-					or not lint_module.try_lint
-				then
-					-- lint module not fully loaded or functions not available yet, skip
-					return
-				end
-
-				local filetype = vim.api.nvim_get_option_value(args.buf, filetype)
-				if filetype == "svelte" or filetype == "javascript" or filetype == "typescript" then
-					lint_module.set_linters(args.buf, get_linter(args.buf))
+				local ft = vim.bo[args.buf].filetype
+				if ft == "svelte" or ft == "javascript" or ft == "typescript" then
+					lint.try_lint(get_linter(args.buf))
 				else
-					lint_module.try_lint(args.buf)
+					lint.try_lint()
 				end
 			end,
 		})
