@@ -11,11 +11,8 @@ local function read_file(path)
 	if not fd then
 		return nil
 	end
-	local stat = vim.uv.fs_fstat(fd)
-	local data = nil
-	if stat then
-		data = vim.uv.fs_read(fd, stat.size, 0)
-	end
+	-- Fixed size: files under /proc report st_size 0.
+	local data = vim.uv.fs_read(fd, 65536, 0)
 	vim.uv.fs_close(fd)
 	return data
 end

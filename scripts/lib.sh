@@ -97,6 +97,13 @@ managed_targets() {
 			printf '%s\t%s\n' "$entry" "$HOME/.cargo/$name"
 		done
 	fi
+	if [[ -d "$root/home/.local/bin" ]]; then
+		for entry in "$root/home/.local/bin"/*; do
+			[[ -e "$entry" ]] || continue
+			name="$(basename "$entry")"
+			printf '%s\t%s\n' "$entry" "$HOME/.local/bin/$name"
+		done
+	fi
 }
 
 # The [interop]/[network] block written to /etc/wsl.conf. Shared so

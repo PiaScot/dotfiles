@@ -410,3 +410,19 @@ eval "$(gh completion -s zsh)"
 
 # opencode
 export PATH=/home/plum/.opencode/bin:$PATH
+
+# ---- 週次再起動のあとの復元（reboot-session）---------------------------------
+# SSH でログインし、tmux が動いておらず、24 時間以内の週次の保存の印があるときだけ復元する。
+# 印は先に消す（失敗しても次のログインで繰り返さない）。attach はしない。
+() {
+  [[ -o interactive && -n $SSH_CONNECTION && -z $TMUX ]] || return 0
+  local mark=${XDG_STATE_HOME:-$HOME/.local/state}/reboot-session/weekly
+  [[ -r $mark ]] || return 0
+  zmodload zsh/datetime
+  local t=$(<$mark); rm -f -- $mark
+  [[ $t == <-> ]] && (( EPOCHSECONDS - t < 86400 )) || return 0
+  tmux has-session 2>/dev/null && return 0
+  (( $+commands[reboot-session] )) || return 0
+  print -P '%F{cyan}reboot-session: 週次再起動の前の tmux を復元します%f'
+  reboot-session restore && print -P '%F{cyan}reboot-session: 完了（tmux attach で開く）%f'
+}

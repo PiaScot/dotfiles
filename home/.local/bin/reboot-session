@@ -149,7 +149,9 @@ save() {
 				if ((dry_run)); then
 					vim_opts="{'dry': v:true}"
 				fi
-				expr="luaeval('require(\"reboot_session\").save(_A[1], _A[2])', [$(vim_squote "$base"), $vim_opts])"
+				# dofile, not require: vim.loader's cache in an nvim started before
+				# this module existed cannot find it.
+				expr="luaeval('dofile(_A[1]).save(_A[2], _A[3])', [$(vim_squote "$HOME/.config/nvim/lua/reboot_session.lua"), $(vim_squote "$base"), $vim_opts])"
 				out=""
 				rc=0
 				if ((SECONDS >= deadline)); then
