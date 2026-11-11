@@ -327,10 +327,23 @@ project() {
   # 表示行を組み立てる。TAB より後ろは fzf に表示させず、パスの受け渡しに使う
   local -a lines
   local name
+
+  # アイコンは tmux のタブと同じ対応表から読む
+  local -A icons
+  local line icon_default=' '
+  local table=${XDG_CONFIG_HOME:-$HOME/.config}/tmux/project-icons.conf
+  if [[ -r $table ]]; then
+    for line in ${(f)"$(<$table)"}; do
+      if [[ $line =~ '@project_icons " ([^=]+)=(\\U[0-9A-Fa-f]{8})' ]]; then
+        if [[ $match[1] == "*" ]]; then icon_default=${(g::)match[2]}; else icons[$match[1]]=${(g::)match[2]}; fi
+      fi
+    done
+  fi
+
   for dir in $dirs; do
     name=${dir:t}
     __project_describe $dir
-    lines+=( "${(r:$width:)name}  ${REPLY:-—}"$'\t'"$dir" )
+    lines+=( "${icons[$name]:-$icon_default} ${(r:$width:)name}  ${REPLY:-—}"$'\t'"$dir" )
   done
 
   local selected
