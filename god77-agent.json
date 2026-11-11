@@ -1,0 +1,7 @@
+{
+  "toolchains": [],
+  "apt": ["shellcheck"],
+  "prepare": [],
+  "allow_shell": ["shellcheck *", "bash -n *"],
+  "test": ["shellcheck setup.sh scripts/*.sh profiles/*.sh"]
+}
