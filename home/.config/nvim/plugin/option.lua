@@ -50,6 +50,8 @@ vim.o.synmaxcol = 1000
 vim.o.winborder = "single"
 -- don't always use snack's animate plugin
 vim.g.snacks_animate = false
+-- wait response DA1/DA2
+vim.opt.ttimeoutlen = 150
 
 vim.opt.clipboard = "unnamedplus"
 if vim.fn.has("wsl") == 1 then
