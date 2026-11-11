@@ -74,15 +74,22 @@ export HISTSIZE=10000
 export LESS='-g -i -M -R -S -w -X -z-4 -j5'
 export VISUAL='nvim'
 export EDITOR='nvim'
-export ANDROID_HOME=/opt/android-sdk
-export JAVA_HOME=/usr/lib/jvm/default
-export FLUTTER_JAVA_HOME=/usr/lib/jvm/java-17-openjdk
+# Android SDK / JDK: 実在するほうを使う（god77 は ~/opt と Ubuntu の JDK パス）
+for _d in $HOME/opt/android-sdk /opt/android-sdk; do
+  [[ -d $_d ]] && { export ANDROID_HOME=$_d; break; }
+done
+: ${ANDROID_HOME:=$HOME/opt/android-sdk}; export ANDROID_HOME
+for _d in /usr/lib/jvm/default /usr/lib/jvm/java-17-openjdk-amd64 /usr/lib/jvm/java-17-openjdk; do
+  [[ -d $_d ]] && { export JAVA_HOME=$_d; break; }
+done
+unset _d
 
 path=(
   "$HOME/.local/share/pnpm/bin"
   "$ANDROID_HOME/cmdline-tools/latest/bin"
   "$ANDROID_HOME/build-tools/36.1.0"
   "$ANDROID_HOME/platform-tools"
+  "$ANDROID_HOME/emulator"
   "/opt/nvim-linux-x86_64/bin"
   $path
 )
@@ -128,6 +135,7 @@ alias gmd='go mod tidy'
 alias v='nvim'
 alias mr='make run'
 alias icp='/mnt/c/Tools/win32yank.exe -i'
+alias cl='claude "前回のまとめをだして"'
 
 # Autoload functions.
 autoload -Uz zmv
@@ -207,9 +215,9 @@ EOF
 
 # ---- 設定 ------------------------------------------------------------------
 # 走査対象のルート。複数持ちたい場合は配列にして for を回すよう拡張できる
-: ${PROJECT_ROOT:=$HOME/project}
+: ${PROJECT_ROOT:=$HOME/projects}
 # 手書き説明文のファイル名
-: ${PROJECT_DESC_FILE:=.project}
+: ${PROJECT_DESC_FILE:=.projects}
 
 # ---- 説明文の取得 ----------------------------------------------------------
 # $1: プロジェクトディレクトリ
@@ -399,3 +407,6 @@ bindkey '^T' __project_widget
 eval "$(zoxide init zsh)"
 eval "$(gh completion -s zsh)"
 
+
+# opencode
+export PATH=/home/plum/.opencode/bin:$PATH
