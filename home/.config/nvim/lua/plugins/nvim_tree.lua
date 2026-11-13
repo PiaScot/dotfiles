@@ -91,6 +91,28 @@ return {
         vim.keymap.set("n", "u", api.tree.change_root_to_parent, opts("Up"))
       end
 
+      -- gitignore されたもの（commit の対象外）は、行の左端（signcolumn）に印を付け、名前を暗くする。
+      -- 無視されたディレクトリの中身も無視扱い（git_status.file == "!!"）になるので同じ印が付く。
+      local IgnoredDecorator = require("nvim-tree.api").Decorator:extend()
+      function IgnoredDecorator:new()
+        self.enabled = true
+        self.highlight_range = "name"
+        self.icon_placement = "signcolumn"
+        self.icon = { str = "\u{F0209}", hl = { "NvimTreeGitIgnoredIcon" } } -- nf-md-eye_off
+        self:define_sign(self.icon)
+      end
+      local function is_ignored(node)
+        return node.git_status ~= nil and node.git_status.file == "!!"
+      end
+      function IgnoredDecorator:icons(node)
+        return is_ignored(node) and { self.icon } or nil
+      end
+      function IgnoredDecorator:highlight_group(node)
+        return is_ignored(node) and "NvimTreeGitFileIgnoredHL" or nil
+      end
+      vim.api.nvim_set_hl(0, "NvimTreeGitFileIgnoredHL", { link = "Comment", default = true })
+      vim.api.nvim_set_hl(0, "NvimTreeGitIgnoredIcon", { link = "Comment", default = true })
+
       require("nvim-tree").setup({
         sync_root_with_cwd = true,
         hijack_cursor = true,
@@ -100,12 +122,20 @@ return {
             enable = true,
           },
           group_empty = true,
+          decorators = { "Git", "Open", "Hidden", "Modified", "Bookmark", "Diagnostics", IgnoredDecorator, "Copied", "Cut" },
+          icons = {
+            glyphs = {
+              -- 無視の印は IgnoredDecorator が左端に出すので、名前の前の既定の「◌」は消す
+              git = { ignored = "" },
+            },
+          },
         },
         view = {
           width = 35,
         },
         filters = {
-          git_ignored = true,
+          -- gitignore されたものも表示する（I で切り替え）
+          git_ignored = false,
           -- custom = {
           --   "^\\.git",
           --   "^node_modules",
