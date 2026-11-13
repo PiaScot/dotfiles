@@ -66,14 +66,17 @@ BEGIN {
 	dark = "\033[38;2;86;95;137m"
 	bold = "\033[1m"
 	reset = "\033[0m"
+	# よく使うカテゴリを先に。ここに無いものは現れた順で後ろへ
+	n = split("ウィンドウ プロジェクト ペイン コピー", pref, " ")
+	for (j = 1; j <= n; j++) { catidx[pref[j]] = ++ncat; catname[ncat] = pref[j] }
 }
 NF >= 1 {
 	label = $1
 	desc = $2
 	if (desc ~ /^\[[^]]*\] /) {
-		close = index(desc, "]")
-		cat = substr(desc, 2, close - 2)
-		body = substr(desc, close + 2)
+		rb = index(desc, "]")
+		cat = substr(desc, 2, rb - 2)
+		body = substr(desc, rb + 2)
 	} else {
 		cat = "tmux 既定"
 		body = desc
@@ -101,6 +104,7 @@ END {
 			cat = catname[c]
 			if (pass == 1 && cat == "tmux 既定") continue
 			if (pass == 2 && cat != "tmux 既定") continue
+			if (!count[c]) continue
 			if (!first) printf "\n"
 			first = 0
 			printf "%s%s󰌌 %s%s\n", purple, bold, cat, reset
