@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# run-shell から呼ばれ、@project が NAME のウィンドウへ移動する。
+set -euo pipefail
+
+if (( $# < 1 )) || [[ -z ${1:-} ]]; then
+	printf 'Usage: %s NAME [SESSION]\n' "${0##*/}" >&2
+	exit 2
+fi
+
+name=$1
+session=${2:-}
+if [[ -z $session ]]; then
+	session=$(tmux display-message -p '#{session_id}')
+fi
+
+index=$(tmux list-windows -t "$session" -F '#{window_index} #{E:@project}' \
+	2>/dev/null | awk -v name="$name" '$2 == name { print $1; exit }')
+
+if [[ -n $index ]]; then
+	tmux select-window -t "$session:$index"
+else
+	tmux display-message "$name のウィンドウはありません"
+fi

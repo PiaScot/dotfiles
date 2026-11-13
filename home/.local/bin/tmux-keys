@@ -1,0 +1,135 @@
+#!/usr/bin/env bash
+# bind-key -N の説明からキー一覧を作り、カテゴリ別に描画する。
+set -euo pipefail
+
+render=0
+use_pager=1
+for arg in "$@"; do
+	case $arg in
+	--render) render=1 ;;
+	--no-pager) use_pager=0 ;;
+	*)
+		printf 'Usage: %s [--no-pager]\n       %s --render [--no-pager]\n' \
+			"${0##*/}" "${0##*/}" >&2
+		exit 2
+		;;
+	esac
+done
+
+# 表から「ラベル<TAB>説明」を集める。
+collect_table() {
+	local label_prefix=$1
+	local table=$2
+	local line key desc
+
+	while IFS= read -r line; do
+		read -r key desc <<<"$line" || continue
+		[[ -n $key ]] || continue
+		printf '%s%s\t%s\n' "$label_prefix" "$key" "$desc"
+	done < <(tmux list-keys -N -P '' -T "$table" 2>/dev/null || true)
+}
+
+collect() {
+	local prefix line key table seen nested_key nested_table
+
+	prefix=$(tmux show-options -gv prefix 2>/dev/null || true)
+
+	if [[ -n $prefix ]]; then
+		collect_table "$prefix " prefix
+	fi
+	collect_table '' root
+	collect_table 'copy: ' copy-mode-vi
+
+	if [[ -n $prefix ]]; then
+		seen=" "
+		while IFS= read -r line; do
+			if [[ $line =~ -T[[:space:]]+prefix[[:space:]]+([^[:space:]]+)[[:space:]]+switch-client[[:space:]]+-T[[:space:]]+([^[:space:]]+)([[:space:]]|$) ]]; then
+				nested_key=${BASH_REMATCH[1]}
+				nested_table=${BASH_REMATCH[2]}
+				[[ $nested_table == prefix ]] && continue
+				[[ $seen == *" $nested_table "* ]] && continue
+				seen+="$nested_table "
+				collect_table "$prefix $nested_key " "$nested_table"
+			fi
+		done < <(tmux list-keys -T prefix 2>/dev/null || true)
+	fi
+}
+
+# 集めた行を描画する。
+render_keys() {
+	awk -F '\t' '
+BEGIN {
+	blue = "\033[38;2;122;162;247m"
+	purple = "\033[38;2;187;154;247m"
+	water = "\033[38;2;125;207;255m"
+	text = "\033[38;2;192;202;245m"
+	dark = "\033[38;2;86;95;137m"
+	bold = "\033[1m"
+	reset = "\033[0m"
+}
+NF >= 1 {
+	label = $1
+	desc = $2
+	if (desc ~ /^\[[^]]*\] /) {
+		close = index(desc, "]")
+		cat = substr(desc, 2, close - 2)
+		body = substr(desc, close + 2)
+	} else {
+		cat = "tmux 既定"
+		body = desc
+	}
+	if (!(cat in catidx)) {
+		catidx[cat] = ++ncat
+		order[ncat] = cat
+		catname[ncat] = cat
+	}
+	c = catidx[cat]
+	i = ++count[c]
+	labels[c, i] = label
+	bodies[c, i] = body
+	if (length(label) > width[c]) {
+		width[c] = length(label)
+	}
+}
+END {
+	printf "%s%s tmux のキー%s%s  (q で閉じる・/ で検索)%s\n\n", blue, bold, reset, dark, reset
+
+	first = 1
+	for (pass = 1; pass <= 2; pass++) {
+		for (j = 1; j <= ncat; j++) {
+			c = j
+			cat = catname[c]
+			if (pass == 1 && cat == "tmux 既定") continue
+			if (pass == 2 && cat != "tmux 既定") continue
+			if (!first) printf "\n"
+			first = 0
+			printf "%s%s󰌌 %s%s\n", purple, bold, cat, reset
+			for (i = 1; i <= count[c]; i++) {
+				pad = width[c] - length(labels[c, i])
+				spaces = ""
+				for (k = 0; k < pad; k++) spaces = spaces " "
+				if (cat == "tmux 既定") {
+					bodycolor = dark
+				} else {
+					bodycolor = text
+				}
+				printf "  %s%s%s%s%s ➜ %s%s%s\n", water, labels[c, i], spaces, reset, dark, bodycolor, bodies[c, i], reset
+			}
+		}
+	}
+}'
+}
+
+emit() {
+	if (( use_pager )) && [[ -t 1 ]]; then
+		less -R
+	else
+		cat
+	fi
+}
+
+if (( render )); then
+	render_keys | emit
+else
+	collect | render_keys | emit
+fi

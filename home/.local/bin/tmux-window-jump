@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# display-popup -E の中で動き、ウィンドウを fzf で選んで移動する。
+set -euo pipefail
+
+session=${1:-}
+if [[ -z $session ]]; then
+	session=$(tmux display-message -p '#{session_id}')
+fi
+
+# 生の値をタブ区切りで取り、色は awk で付ける。
+raw=$(tmux list-windows -t "$session" \
+	-F $'#{window_index}\t#{E:@tab_icon}\t#{window_name}\t#{?window_active,1,0}\t#{?window_bell_flag,1,0}' \
+	2>/dev/null || true)
+
+list=$(printf '%s\n' "$raw" | awk -F '\t' '
+BEGIN {
+	dark = "\033[38;2;86;95;137m"
+	text = "\033[38;2;192;202;245m"
+	green = "\033[38;2;158;206;106m"
+	orange = "\033[38;2;255;158;100m"
+	reset = "\033[0m"
+}
+NF >= 3 {
+	idx = $1
+	icon = $2
+	name = $3
+	marker = ""
+	if ($4 == "1") {
+		marker = green " ●" reset
+	}
+	if ($5 == "1") {
+		marker = marker orange " 󰂚" reset
+	}
+	if (icon != "") {
+		icon = icon " "
+	}
+	printf "%s\t%s%s%s %s%s%s%s%s\n", idx, dark, idx, reset, icon, text, name, reset, marker
+}')
+
+[[ -n $list ]] || exit 0
+
+fzf_args=(
+	--ansi
+	--delimiter=$'\t'
+	--with-nth=2..
+	--no-sort
+	--layout=reverse
+	--info=hidden
+	--prompt='window> '
+	--bind 'start:jump,jump:accept,jump-cancel:abort'
+	--preview "tmux capture-pane -e -p -t '$session:{1}'"
+	--preview-window 'right,65%,border-left'
+	--color 'bg+:#292e42,fg:#c0caf5,fg+:#c0caf5,hl:#ff9e64,hl+:#ff9e64,prompt:#7dcfff,pointer:#bb9af7,border:#3b4261,label:#7aa2f7,jump-label:#ff9e64:bold,preview-bg:-1'
+)
+
+selected=
+fzf_status=0
+selected=$(printf '%s\n' "$list" | fzf "${fzf_args[@]}") || fzf_status=$?
+
+case $fzf_status in
+0) ;;
+1 | 130) exit 0 ;;
+*) exit "$fzf_status" ;;
+esac
+
+[[ -n $selected ]] || exit 0
+index=${selected%%$'\t'*}
+[[ -n $index ]] || exit 0
+tmux select-window -t "$session:$index"
