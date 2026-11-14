@@ -175,7 +175,7 @@ install_packages() {
 
 install_third_party_tools() {
 	if ((DRY_RUN)); then
-		info "[dry-run] would install starship, neovim (latest), pnpm"
+		info "[dry-run] would install starship, neovim (latest), pnpm, gitleaks"
 		info "[dry-run] (zoxide now comes from packages/common.txt via apt)"
 		return 0
 	fi
@@ -196,6 +196,15 @@ install_third_party_tools() {
 
 	info "Installing pnpm"
 	curl -fsSL https://get.pnpm.io/install.sh | sh -
+
+	# push 前の漏えい検査（.githooks/pre-push）。規則の私的な部分は ~/.config/gitleaks/private.toml（リポジトリの外）
+	info "Installing gitleaks (latest) and enabling .githooks"
+	local gl_ver
+	gl_ver="$(curl -fsSL https://api.github.com/repos/gitleaks/gitleaks/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')"
+	mkdir -p "$HOME/.local/bin"
+	curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${gl_ver}/gitleaks_${gl_ver}_linux_x64.tar.gz" |
+		tar -xz -C "$HOME/.local/bin" gitleaks
+	git -C "$ROOT" config core.hooksPath .githooks
 }
 
 # When this install is happening over SSH with no display to fall back
