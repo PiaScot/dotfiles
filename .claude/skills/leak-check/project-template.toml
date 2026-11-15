@@ -1,0 +1,26 @@
+# プロジェクトごとの漏えい検査の規則のひな型（gitleaks 8.30 で確かめた）。
+# 置き場所は ~/.config/gitleaks/projects/<リポジトリのディレクトリ名>.toml（リポジトリの外。commit しない）。
+# 作り方（__HOME__ を絶対パスに置き換える。[extend] path は相対だと cwd から引かれて失敗する）:
+#   mkdir -p ~/.config/gitleaks/projects
+#   sed "s|__HOME__|$HOME|" <このファイル> > ~/.config/gitleaks/projects/<名前>.toml
+# このファイルがあると git leak-check と pre-push は private.toml の代わりにこれを使う。
+# 規則の重なり: gitleaks の既定 + private.toml（全プロジェクト共通の私的な値）+ 下の [[rules]]。
+
+[extend]
+path = "__HOME__/.config/gitleaks/private.toml"
+# 既定の規則のうち、このプロジェクトで誤検知ばかりのものを止める（使うときだけ外す）
+# disabledRules = ["generic-api-key"]
+
+# このプロジェクトだけで公開したくない文字列（内部の名前・ホスト・ID の形など）。値は正規表現で。
+# [[rules]]
+# id = "<プロジェクト名>-internal-host"
+# description = "内部のホスト名"
+# regex = '''\bexample-internal\.lan\b'''
+# keywords = ["example-internal"]
+
+# このプロジェクトでは載ってよいもの（テストの偽の鍵・サンプルなど）。paths・regexes・stopwords が使える。
+# targetRules を付けるとその規則だけに効く。
+# [[allowlists]]
+# description = "テスト用の偽の値"
+# paths = ['''^tests/fixtures/''']
+# regexes = ['''dummy-[0-9a-f]{8}''']

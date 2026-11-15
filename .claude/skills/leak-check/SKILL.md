@@ -5,13 +5,26 @@ description: push の前に、まだ push していない commit に公開した
 
 # leak-check: push 前の漏えい検査
 
-仕組みは 2 層。**機械の層**は gitleaks（`.githooks/pre-push` が push のたびに自動で走る）。
+仕組みは 2 層。**機械の層**は gitleaks（`~/.config/git-hooks/pre-push` が push のたびに自動で走る。
+`core.hooksPath` でこれを指したリポジトリだけ。リポジトリ自身の `.git/hooks/pre-push` があれば検査の後にそれも走る）。
 **この skill の層**は Claude の判断で、規則に書けないもの・まだ規則に無いものを拾い、規則を育てる。
 ユーザーに一覧を書かせない。候補は Claude が出し、ユーザーは了承するだけ。
 
+## 規則の置き場所（すべてリポジトリの外）
+
+| ファイル | 中身 | 効く範囲 |
+|---|---|---|
+| `~/.config/gitleaks/private.toml` | 全プロジェクトで公開したくない値（ユーザーのメール・tailnet のホスト名など） | 全リポジトリ |
+| `~/.config/gitleaks/projects/<ディレクトリ名>.toml` | そのプロジェクトだけの値・誤検知の除外。`[extend] path` で private.toml を取り込む | そのリポジトリだけ |
+
+`git leak-check` は `projects/<名前>.toml` があればそれ、無ければ `private.toml` を使い、最初に `規則: …` と出す。
+`projects/<名前>.toml` はひな型 `project-template.toml`（この skill の隣）から作る:
+`mkdir -p ~/.config/gitleaks/projects && sed "s|__HOME__|$HOME|" <ひな型> > ~/.config/gitleaks/projects/<名前>.toml`
+（`[extend] path` は絶対パスでないと失敗する）。足す値がどのプロジェクトにも当てはまるなら private.toml、そのプロジェクトだけなら projects へ。
+
 ## 守ること
 
-- 私的な値（ホスト名・メール・本名・住所など）は **`~/.config/gitleaks/private.toml` にだけ**書く。リポジトリ・commit メッセージ・
+- 私的な値（ホスト名・メール・本名・住所など）は **`~/.config/gitleaks/` の toml にだけ**書く。リポジトリ・commit メッセージ・
   ticket・この SKILL.md・メモリーには書かない（書くのは「何の種類か」だけ）。返答で触れるときも、必要な範囲でぼかす。
 - `.env` などの秘密のファイルは読まない（共通の安全ルール）。gitleaks は `--redact` で動かす。
 - 直してよいのは **まだ push していない commit** だけ（`git commit --amend`、`git rebase` は合意してから）。push 済みの履歴の書き換え・
@@ -30,15 +43,15 @@ description: push の前に、まだ push していない commit に公開した
    - 作業ツリーの未 commit の変更は範囲外（ただし push の前に commit されそうなら一言添える）
 4. **報告**: 見つかったものを「どの commit・どのファイル・何の種類」で並べる（値そのものは出さないか、ぼかす）。それぞれに
    直し方（ぼかす・消す・正規表現にする・別ファイルに出して gitignore）を付ける。何も無ければ「push してよい」と言い切る。
-5. **規則を育てる**: 3 で見つけたもの、会話でユーザーが明かした「公開したくないもの」を、`private.toml` の `[[rules]]` の候補として出す
+5. **規則を育てる**: 3 で見つけたもの、会話でユーザーが明かした「公開したくないもの」を、`private.toml` か `projects/<名前>.toml` の `[[rules]]` の候補として出す
    （`id`・`description`・`regex`・`keywords`）。**了承を得てから**足し、足したあと手順 2 をもう一度走らせて効くことを確かめる。
-   誤検知が出たら、その規則を狭める（`allowlist` か正規表現の見直し）。
+   誤検知が出たら、その規則を狭める（正規表現の見直し、プロジェクトの toml の `[[allowlists]]`・`[extend] disabledRules`）。
 6. **知見を残す**: 下の「育てた知見」に、一般化した教訓だけを足す（値は書かない）。ある程度たまったらコーディネーターに報告して、
    他のプロジェクトの skill として共有する（2026-11-15 ユーザーの方針）。
 
 ## フックで止められたとき
 
-`.githooks/pre-push` が止めたら、出力の RuleID・File・Line を見て手順 4 と同じく直し方を出す。誤検知だと確かめられたときだけ
+`~/.config/git-hooks/pre-push` が止めたら、出力の RuleID・File・Line を見て手順 4 と同じく直し方を出す。誤検知だと確かめられたときだけ
 `git push --no-verify` を案内し、同時に規則を狭める候補を出す。
 
 ## 育てた知見
@@ -47,3 +60,6 @@ description: push の前に、まだ push していない commit に公開した
   隠すなら今後の commit を GitHub の noreply アドレスにするしかない。
 - （2026-11-15）ユーザーから貼られた設定に私的なホスト名がそのまま入っていることがある。取り込むときに正規表現でぼかす
   （Surfingkeys の blocklistPattern の例）。
+- （2026-11-15）gitleaks の `[extend] path` は相対パスだと cwd から引かれて失敗する。絶対パスで書く。
+- （2026-11-15）リポジトリが自分の `.git/hooks/pre-push` を持つことがある（god77-gateway）。共通のフックはそれを後から呼ぶので、
+  `core.hooksPath` を変えても元のフックは止まらない。

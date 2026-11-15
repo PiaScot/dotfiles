@@ -1,12 +1,23 @@
 #!/usr/bin/env bash
-# push する前に、push される commit だけを .githooks/pre-push と同じ規則で検査する（push はしない）。
+# push する前に、push される commit だけを ~/.config/git-hooks/pre-push と同じ規則で検査する（push はしない）。
+# 規則はリポジトリ名ごとの projects/<名前>.toml、無ければ private.toml、それも無ければ gitleaks の既定。
 # 使い方: git leak-check [範囲]   範囲の既定は「上流との差」（上流が無ければ、どのリモートにも無い commit）
 set -euo pipefail
 
 command -v gitleaks >/dev/null || { echo "gitleaks がありません（dotfiles の scripts/install.sh で入る）" >&2; exit 2; }
 
+top="$(git rev-parse --show-toplevel)"
+name="${top##*/}"
 config=()
-[[ -f $HOME/.config/gitleaks/private.toml ]] && config=(--config "$HOME/.config/gitleaks/private.toml")
+if [[ -f $HOME/.config/gitleaks/projects/$name.toml ]]; then
+	config=(--config "$HOME/.config/gitleaks/projects/$name.toml")
+	rule="projects/$name.toml"
+elif [[ -f $HOME/.config/gitleaks/private.toml ]]; then
+	config=(--config "$HOME/.config/gitleaks/private.toml")
+	rule="private.toml（共通）"
+else
+	rule="gitleaks の既定だけ"
+fi
 
 if (($#)); then
 	range="$*"
@@ -16,6 +27,7 @@ else
 	range="HEAD --not --remotes"
 fi
 
+echo "規則: $rule"
 echo "検査する commit（$range）:"
 # shellcheck disable=SC2086 # 範囲は git log の引数として分ける
 git --no-pager log --oneline $range
