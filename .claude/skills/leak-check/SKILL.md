@@ -51,8 +51,9 @@ description: push の前に、まだ push していない commit に公開した
 
 ## フックで止められたとき
 
-`~/.config/git-hooks/pre-push` が止めたら、出力の RuleID・File・Line を見て手順 4 と同じく直し方を出す。誤検知だと確かめられたときだけ
-`git push --no-verify` を案内し、同時に規則を狭める候補を出す。
+`~/.config/git-hooks/pre-push` が止めたら、出力の RuleID・File・Line を見て手順 4 と同じく直し方を出す。誤検知だと確かめられたら、
+`~/.config/gitleaks/projects/<名前>.toml` の `[[allowlists]]`（無ければひな型から作る）に足す候補を出し、了承を得て足す。
+`git push --no-verify` は案内しない（~/projects・god77-gateway などリポジトリ自身の「push 禁止」のフックも飛ばしてしまう）。
 
 ## 育てた知見
 

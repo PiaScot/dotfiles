@@ -204,7 +204,12 @@ install_third_party_tools() {
 	mkdir -p "$HOME/.local/bin"
 	curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${gl_ver}/gitleaks_${gl_ver}_linux_x64.tar.gz" |
 		tar -xz -C "$HOME/.local/bin" gitleaks
-	git -C "$ROOT" config core.hooksPath "$HOME/.config/git-hooks"
+	# 全リポジトリで共通のフックを使う（各リポジトリの .git/hooks/pre-push は共通のフックが続けて呼ぶ）
+	git config --global core.hooksPath "$HOME/.config/git-hooks"
+	git -C "$ROOT" config --unset core.hooksPath || true
+	# skill leak-check をどのプロジェクトのセッションからも使えるようにする
+	mkdir -p "$HOME/.claude/skills"
+	ln -sfn "$ROOT/.claude/skills/leak-check" "$HOME/.claude/skills/leak-check"
 }
 
 # When this install is happening over SSH with no display to fall back

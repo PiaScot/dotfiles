@@ -23,7 +23,7 @@ else
 	done <<<"$input"
 
 	if ((status)); then
-		echo "pre-push: 公開したくないものが見つかったので push を止めた（git leak-check で確かめられる。誤検知なら git push --no-verify）" >&2
+		echo "pre-push: 公開したくないものが見つかったので push を止めた（git leak-check で確かめられる。誤検知なら ~/.config/gitleaks/projects/<名前>.toml の [[allowlists]] に足す。--no-verify はリポジトリ自身の push 禁止のフックも飛ばすので使わない）" >&2
 		exit 1
 	fi
 fi
