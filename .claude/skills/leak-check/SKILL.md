@@ -20,11 +20,9 @@ description: push の前に、まだ push していない commit に公開した
 ## 手順
 
 1. **範囲**: `git log --oneline @{u}..HEAD`（上流が無ければ `HEAD --not --remotes`）。commit が無ければ「push するものは無い」で終わり。
-2. **機械の検査**:
-   ```sh
-   gitleaks git --no-banner --redact -v --config ~/.config/gitleaks/private.toml --log-opts "@{u}..HEAD"
-   ```
-   （`private.toml` が無ければ `--config` を外す。gitleaks が無ければ `scripts/install.sh` の該当部分で入る、と伝える）
+2. **機械の検査**: `git leak-check`（`home/.local/bin/git-leak-check`。pre-push と同じ規則で、push される commit だけを見る。push はしない）。
+   **作業の区切りでユーザーに push を勧めるときは、必ずこれを走らせ、結果（OK/NG と検査した commit の数）を返答に書いてから勧める**
+   （2026-11-15 ユーザーの指示: push してから漏れに気づくと直すのが遅い）。
 3. **Claude の目での検査**: `git log -p @{u}..HEAD` の差分と commit メッセージを読み、次を探す。
    - 会話・メモリー・CLAUDE.md から分かる、ユーザーが公開したくなさそうなもの（tailnet のホスト名、内部の URL・IP、個人のメール、
      本名・住所・勤務先・予定、他人の名前、家族・健康・お金の話、私的なプロジェクトの中身）

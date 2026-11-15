@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# push する前に、push される commit だけを .githooks/pre-push と同じ規則で検査する（push はしない）。
+# 使い方: git leak-check [範囲]   範囲の既定は「上流との差」（上流が無ければ、どのリモートにも無い commit）
+set -euo pipefail
+
+command -v gitleaks >/dev/null || { echo "gitleaks がありません（dotfiles の scripts/install.sh で入る）" >&2; exit 2; }
+
+config=()
+[[ -f $HOME/.config/gitleaks/private.toml ]] && config=(--config "$HOME/.config/gitleaks/private.toml")
+
+if (($#)); then
+	range="$*"
+elif git rev-parse -q --verify '@{u}' >/dev/null; then
+	range="@{u}..HEAD"
+else
+	range="HEAD --not --remotes"
+fi
+
+echo "検査する commit（$range）:"
+# shellcheck disable=SC2086 # 範囲は git log の引数として分ける
+git --no-pager log --oneline $range
+echo
+
+if gitleaks git --no-banner --redact -v "${config[@]}" --log-opts "$range"; then
+	echo "OK: 見つからなかった。push してよい"
+else
+	echo "NG: 上の Finding を直してから push する" >&2
+	exit 1
+fi
