@@ -1,36 +1,26 @@
 -- Let Claude Code's own "Transcript" history view be driven from Normal
 -- mode inside a :terminal buffer (toggleterm included), not just from
--- Terminal-mode -- but ONLY in terminal panes explicitly marked as
--- running Claude Code. Every other terminal pane (test runners, plain
--- shells, ...) is left completely untouched: none of this ever sends a
--- byte to their job.
+-- Terminal-mode. Nothing is marked by hand: every key press that matters
+-- checks whether a `claude` process is actually running as a child of the
+-- terminal's job.
 --
 -- Background: a :terminal buffer's Terminal-mode forwards every keystroke
 -- straight to the job, but Normal-mode is Neovim's own -- keys there are
 -- interpreted by Neovim itself and never reach the job. Claude Code's
 -- Transcript view (toggled with Ctrl-O) has its own scrolling keys
 -- (j/k, Ctrl-b/Ctrl-f, Ctrl-u, g/G, space, q, Esc) that only work while
--- Terminal-mode is forwarding keys for real. There is no reliable way to
--- auto-detect "this pane is running claude" from Neovim's side (the job
--- is usually a shell that the user then runs `claude` inside by hand),
--- so the pane has to be marked by hand once -- <leader>ct below.
+-- Terminal-mode is forwarding keys for real.
 --
 -- Usage:
---   <leader>ct   toggle "this terminal pane is a Claude Code pane" on/off
---                (buffer-local; shows a notification either way)
---   (only in a pane marked on:)
---   <C-o>        toggle Claude Code's Transcript view
+--   <C-o>        if `claude` is a child of this terminal's job: toggle
+--                Claude Code's Transcript view. Otherwise: Neovim's own
+--                <C-o> (jumplist)
 --   j/k, <C-b>/<C-f>, <C-u>, g/G, <Space>
---                scroll Transcript once it's open; the first press
---                auto-opens it too, no need to press <C-o> first
+--                scroll Transcript, only while it is open (i.e. after
+--                <C-o> opened it); otherwise Neovim's normal motion
 --   q/<Esc>      close Transcript
 --   i/a          close Transcript (if open) and enter Terminal-mode,
 --                exactly like Neovim's usual terminal-buffer i/a
---
--- Toggle a marked pane off (<leader>ct again) whenever you want plain
--- Neovim Normal-mode back in it -- e.g. to visually select and yank text
--- that's currently on screen (only what's on screen can ever be
--- selected this way; see the caveat below).
 --
 -- Deliberately NOT touching <C-n>/<C-p> even though Transcript binds
 -- them too (scroll:lineDown/lineUp) -- keymap.lua already uses those
@@ -55,13 +45,46 @@ local CLOSE_KEYS = { q = "q", ["<Esc>"] = "\x1b" }
 -- Neovim's normal terminal-buffer i/a -- i.e. enter Terminal-mode
 local INSERT_KEYS = { "i", "a" }
 
+local function read_file(path)
+	local fd = vim.uv.fs_open(path, "r", 438)
+	if not fd then
+		return nil
+	end
+	-- Fixed size: files under /proc report st_size 0.
+	local data = vim.uv.fs_read(fd, 65536, 0)
+	vim.uv.fs_close(fd)
+	return data
+end
+
+local function trim(value)
+	return (value:gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
 local function setup(buf)
 	local function job_id()
 		return vim.b[buf].terminal_job_id
 	end
 
-	local function active()
-		return vim.b[buf].is_claude_terminal == true
+	-- True when a `claude` process is a child of this terminal's job.
+	local function claude_running()
+		local pok, pid = pcall(function()
+			return vim.fn.jobpid(job_id())
+		end)
+		if not pok or type(pid) ~= "number" or pid <= 0 then
+			return false
+		end
+		local base = "/proc/" .. tostring(pid) .. "/task/" .. tostring(pid)
+		local children = read_file(base .. "/children")
+		if not children then
+			return false
+		end
+		for child in children:gmatch("%S+") do
+			local comm = read_file("/proc/" .. child .. "/comm")
+			if comm and trim(comm) == "claude" then
+				return true
+			end
+		end
+		return false
 	end
 
 	local function fallback(lhs)
@@ -69,40 +92,26 @@ local function setup(buf)
 		vim.api.nvim_feedkeys(keys, "n", false)
 	end
 
-	vim.keymap.set("n", "<leader>ct", function()
-		local on = not active()
-		vim.b[buf].is_claude_terminal = on
-		if not on then
-			vim.b[buf].claude_transcript_open = false
-		end
-		vim.notify(
-			"claude-terminal: " .. (on and "ON (this pane)" or "off (this pane)"),
-			vim.log.levels.INFO
-		)
-	end, { buffer = buf, desc = "Toggle this pane as a Claude Code terminal" })
-
-	-- Toggle key: only acts when this pane is marked active; otherwise
-	-- falls through to Neovim's native <C-o> (jumplist).
+	-- Toggle key: only acts when claude is running in this terminal;
+	-- otherwise falls through to Neovim's native <C-o> (jumplist).
 	vim.keymap.set("n", "<C-o>", function()
 		local job = job_id()
-		if not active() or not job then
-			return fallback("<C-o>")
+		if job and claude_running() then
+			vim.b[buf].claude_transcript_open = not vim.b[buf].claude_transcript_open
+			vim.fn.chansend(job, "\x0f")
+			return
 		end
-		vim.b[buf].claude_transcript_open = not vim.b[buf].claude_transcript_open
-		vim.fn.chansend(job, "\x0f")
+		if vim.b[buf].claude_transcript_open then
+			vim.b[buf].claude_transcript_open = false
+		end
+		fallback("<C-o>")
 	end, { buffer = buf, desc = "Claude: toggle Transcript" })
 
 	for lhs, bytes in pairs(FORWARD_KEYS) do
 		vim.keymap.set("n", lhs, function()
 			local job = job_id()
-			if not active() or not job then
+			if not job or not vim.b[buf].claude_transcript_open then
 				return fallback(lhs)
-			end
-			if not vim.b[buf].claude_transcript_open then
-				-- First scroll key: open Transcript, then still send the
-				-- key itself so the very first press already scrolls.
-				vim.b[buf].claude_transcript_open = true
-				vim.fn.chansend(job, "\x0f")
 			end
 			vim.fn.chansend(job, bytes)
 		end, { buffer = buf, desc = "Claude Transcript scroll: " .. lhs })
@@ -111,7 +120,7 @@ local function setup(buf)
 	for lhs, bytes in pairs(CLOSE_KEYS) do
 		vim.keymap.set("n", lhs, function()
 			local job = job_id()
-			if active() and job and vim.b[buf].claude_transcript_open then
+			if job and vim.b[buf].claude_transcript_open then
 				vim.b[buf].claude_transcript_open = false
 				vim.fn.chansend(job, bytes)
 			else
@@ -123,7 +132,7 @@ local function setup(buf)
 	for _, lhs in ipairs(INSERT_KEYS) do
 		vim.keymap.set("n", lhs, function()
 			local job = job_id()
-			if active() and job and vim.b[buf].claude_transcript_open then
+			if job and vim.b[buf].claude_transcript_open then
 				vim.b[buf].claude_transcript_open = false
 				vim.fn.chansend(job, "\x1b") -- close Transcript first
 			end

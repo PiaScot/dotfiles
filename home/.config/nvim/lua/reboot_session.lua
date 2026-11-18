@@ -97,7 +97,6 @@ local function terminal_entries()
 				shell_cwd = vim.fn.getcwd(),
 				claude = false,
 				claude_cwd = vim.NIL,
-				is_claude_terminal = false,
 				wins = {},
 			}
 
@@ -128,9 +127,6 @@ local function terminal_entries()
 				end
 			end
 
-			pcall(function()
-				entry.is_claude_terminal = vim.b[buf].is_claude_terminal == true
-			end)
 			entry.wins = windows_showing(buf)
 			entries[#entries + 1] = entry
 		end
@@ -139,12 +135,22 @@ local function terminal_entries()
 	return entries
 end
 
-local function sessionoptions_without_terminal()
+-- Session options for saving: terminals are restored separately (via the
+-- JSON list), so drop "terminal". Add "blank" so the empty buffers used as
+-- stand-ins for terminal windows are still written, keeping window layout.
+local function session_options_for_save()
 	local kept = {}
+	local has_blank = false
 	for _, part in ipairs(vim.split(vim.o.sessionoptions, ",", { plain = true })) do
+		if part == "blank" then
+			has_blank = true
+		end
 		if part ~= "" and part ~= "terminal" then
 			kept[#kept + 1] = part
 		end
+	end
+	if not has_blank then
+		kept[#kept + 1] = "blank"
 	end
 	return table.concat(kept, ",")
 end
@@ -176,21 +182,49 @@ function M.save(base, opts)
 			error("missing base path")
 		end
 
+		-- Computed before swapping terminal windows out: the saved window
+		-- positions must describe the layout with the real terminals.
+		local json = vim.json.encode(terminal_entries())
+
 		if not opts.dry then
 			local original = vim.o.sessionoptions
+			local original_win = vim.api.nvim_get_current_win()
+			-- Terminals are swapped for empty scratch buffers so mksession
+			-- still writes their windows (it skips terminal windows when
+			-- "terminal" is not in sessionoptions).
+			local swapped = {}
+			local scratch_bufs = {}
 			local mksession_ok, mksession_err = pcall(function()
-				vim.o.sessionoptions = sessionoptions_without_terminal()
+				for _, tab in ipairs(vim.api.nvim_list_tabpages()) do
+					for _, win in ipairs(vim.api.nvim_tabpage_list_wins(tab)) do
+						local win_buf = vim.api.nvim_win_get_buf(win)
+						if vim.bo[win_buf].buftype == "terminal" then
+							local scratch = vim.api.nvim_create_buf(false, true)
+							swapped[#swapped + 1] = { win = win, buf = win_buf }
+							scratch_bufs[#scratch_bufs + 1] = scratch
+							vim.api.nvim_win_set_buf(win, scratch)
+						end
+					end
+				end
+				vim.o.sessionoptions = session_options_for_save()
 				vim.cmd("mksession! " .. vim.fn.fnameescape(base .. ".vim"))
 			end)
+			-- Undo the swaps no matter how mksession went.
 			pcall(function()
 				vim.o.sessionoptions = original
 			end)
+			for _, item in ipairs(swapped) do
+				pcall(vim.api.nvim_win_set_buf, item.win, item.buf)
+			end
+			for _, scratch in ipairs(scratch_bufs) do
+				pcall(vim.api.nvim_buf_delete, scratch, { force = true })
+			end
+			pcall(vim.api.nvim_set_current_win, original_win)
 			if not mksession_ok then
 				error(mksession_err)
 			end
 		end
 
-		local json = vim.json.encode(terminal_entries())
 		if not opts.dry then
 			local write_ok, write_err = pcall(function()
 				vim.fn.mkdir(vim.fn.fnamemodify(base .. ".json", ":h"), "p")
@@ -237,8 +271,23 @@ function M.restore(json_path)
 				local job = nil
 				local buf = nil
 
-				if #wins > 0 then
-					local first = wins[1]
+				local first = wins[1]
+				-- Only reuse the saved layout when it still exists; otherwise
+				-- fall back to a window-less buffer so the terminal (and
+				-- claude -c) is not lost.
+				local placed = false
+				if type(first) == "table" then
+					local tab = first.tab
+					local win = first.win
+					placed = type(tab) == "number"
+						and tab >= 1
+						and tab <= vim.fn.tabpagenr("$")
+						and type(win) == "number"
+						and win >= 1
+						and win <= vim.fn.tabpagewinnr(tab, "$")
+				end
+
+				if placed then
 					vim.cmd.tabnext(first.tab)
 					vim.cmd(first.win .. "wincmd w")
 					vim.cmd.enew()
@@ -264,9 +313,6 @@ function M.restore(json_path)
 				end
 				if entry.claude then
 					vim.fn.chansend(job, "claude -c\r")
-				end
-				if entry.claude or entry.is_claude_terminal then
-					vim.b[buf].is_claude_terminal = true
 				end
 			end)
 
