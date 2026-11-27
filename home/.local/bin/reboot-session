@@ -203,8 +203,14 @@ save() {
 		if ((dry_run)); then
 			msg "保存: セッション $session_name（ウィンドウ $win_count 個）"
 		else
+			# Window size, so the restore does not lay out nvim splits at 80x24
+			local win_w win_h
+			IFS=x read -r win_w win_h < <(tmux display-message -p -t "$session_name" '#{window_width}x#{window_height}' 2>/dev/null)
+			[[ ${win_w:-} =~ ^[0-9]+$ ]] || win_w=0
+			[[ ${win_h:-} =~ ^[0-9]+$ ]] || win_h=0
 			jq -nc --arg name "$session_name" --slurpfile windows "$win_file" \
-				'{name:$name, windows:$windows}' >>"$sessions_file" ||
+				--argjson width "$win_w" --argjson height "$win_h" \
+				'{name:$name, width:$width, height:$height, windows:$windows}' >>"$sessions_file" ||
 				msg "警告: セッションを記録できない: $session_name"
 			rm -f -- "$win_file"
 		fi
@@ -251,7 +257,7 @@ session_exists() {
 restore() {
 	local dry_run=${1:-0}
 	local count i j wcount sname wname auto cwd nvim win_idx
-	local create_status lua_path lua_cmd cmd
+	local create_status lua_path lua_cmd cmd sw sh
 	local -a create_args=()
 
 	if ! state_is_valid; then
@@ -284,6 +290,11 @@ restore() {
 			create_args=()
 			if ((j == 0)); then
 				create_args=(new-session -d -s "$sname")
+				# Saved size (older states have none: keep tmux's default)
+				read -r sw sh < <(jq -r ".sessions[$i] | \"\(.width // 0) \(.height // 0)\"" "$STATE/state.json" 2>/dev/null)
+				if [[ ${sw:-} =~ ^[1-9][0-9]*$ && ${sh:-} =~ ^[1-9][0-9]*$ ]]; then
+					create_args+=(-x "$sw" -y "$sh")
+				fi
 			else
 				create_args=(new-window -d -t "$sname:")
 			fi
