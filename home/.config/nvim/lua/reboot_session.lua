@@ -312,7 +312,10 @@ function M.restore(json_path)
 					error("jobstart failed")
 				end
 				if entry.claude then
-					vim.fn.chansend(job, "claude -c\r")
+					-- Start with a prompt so Claude runs one turn right away and
+					-- re-arms its ticket watcher (god77-watch); a bare claude -c
+					-- stays idle until the next user message.
+					vim.fn.chansend(job, "claude -c '再起動から戻った。依頼の見張り（god77-watch）を張り直して'\r")
 				end
 			end)
 
