@@ -303,9 +303,22 @@ function M.restore(json_path)
 					end
 				else
 					buf = vim.api.nvim_create_buf(true, false)
-					vim.api.nvim_buf_call(buf, function()
-						job = vim.fn.jobstart({ vim.o.shell }, { term = true, cwd = cwd })
-					end)
+					-- Open it in a real (floating) window: TermOpen sets nonumber
+					-- etc. per window, and nvim_buf_call's temporary window would
+					-- lose them. A float leaves the split sizes alone.
+					local float = vim.api.nvim_open_win(buf, true, {
+						relative = "editor",
+						row = 0,
+						col = 0,
+						width = vim.o.columns,
+						height = math.max(1, vim.o.lines - 2),
+					})
+					local job_ok, result = pcall(vim.fn.jobstart, { vim.o.shell }, { term = true, cwd = cwd })
+					vim.api.nvim_win_close(float, true)
+					if not job_ok then
+						error(result)
+					end
+					job = result
 				end
 
 				if not job or job <= 0 then
